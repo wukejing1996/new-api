@@ -38,8 +38,7 @@ type OAuthProvidersProps = {
   className?: string
   onWeChatLogin?: () => void
   isWeChatLoading?: boolean
-  turnstileToken?: string
-  onTurnstileUsed?: () => void
+  consumeTurnstileToken: () => string | null
   redirectTo?: string
 }
 
@@ -58,8 +57,7 @@ export function OAuthProviders({
   onWeChatLogin,
   isWeChatLoading = false,
   redirectTo,
-  turnstileToken,
-  onTurnstileUsed,
+  consumeTurnstileToken,
 }: OAuthProvidersProps) {
   const { t } = useTranslation()
   const {
@@ -72,7 +70,7 @@ export function OAuthProviders({
     handleLinuxDOLogin,
     handleTelegramLogin,
     handleCustomOAuthLogin,
-  } = useOAuthLogin(status, redirectTo, turnstileToken, onTurnstileUsed)
+  } = useOAuthLogin(status, redirectTo, consumeTurnstileToken)
 
   const providerButtons: ProviderButton[] = []
 

@@ -53,7 +53,9 @@ func ResolveEmailLanguage(acceptLanguage string) string {
 }
 
 func emailDisplayName() string {
+	OptionMapRWMutex.RLock()
 	brandName := strings.TrimSpace(SystemName)
+	OptionMapRWMutex.RUnlock()
 	if brandName == "" {
 		return "CostRouter"
 	}

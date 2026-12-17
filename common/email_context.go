@@ -6,54 +6,51 @@ import (
 	"fmt"
 	"net"
 	"net/smtp"
+	"time"
 )
 
-// Legacy callers retain their SMTP behavior; bounded notifications use a socket
-// deadline and close the connection on cancellation, including during TLS/SMTP.
-func newSMTPClientContext(ctx context.Context, addr string) (*smtp.Client, func(), error) {
-	deadline, bounded := ctx.Deadline()
-	if !bounded {
-		client, err := newSMTPClient(addr)
-		return client, func() {}, err
+func (s smtpSettings) newClientContext(ctx context.Context, addr string) (*smtp.Client, func() bool, error) {
+	// Bound the whole exchange, including the greeting, TLS handshake and DATA.
+	deadline := time.Now().Add(20 * time.Second)
+	if ctxDeadline, ok := ctx.Deadline(); ok && ctxDeadline.Before(deadline) {
+		deadline = ctxDeadline
 	}
-	conn, err := (&net.Dialer{}).DialContext(ctx, "tcp", addr)
+	dialer := net.Dialer{Deadline: deadline}
+	conn, err := dialer.DialContext(ctx, "tcp", addr)
 	if err != nil {
 		return nil, nil, err
 	}
+	rawConn := conn
+	stopCancel := context.AfterFunc(ctx, func() { _ = rawConn.Close() })
 	if err := conn.SetDeadline(deadline); err != nil {
 		_ = conn.Close()
+		stopCancel()
 		return nil, nil, err
 	}
-	stop := context.AfterFunc(ctx, func() { _ = conn.Close() })
-	cleanup := func() { stop() }
-	smtpConn := conn
-	if SMTPSSLEnabled || (SMTPPort == 465 && !SMTPStartTLSEnabled) {
-		tlsConn := tls.Client(conn, smtpTLSConfig())
-		if err := tlsConn.HandshakeContext(ctx); err != nil {
-			cleanup()
-			_ = conn.Close()
-			return nil, nil, err
-		}
-		smtpConn = tlsConn
+	config := &tls.Config{
+		ServerName:         s.server,
+		InsecureSkipVerify: s.insecureSkipVerify, // #nosec G402 -- admin-controlled SMTP compatibility option.
 	}
-	client, err := smtp.NewClient(smtpConn, SMTPServer)
+	if s.implicitTLS {
+		conn = tls.Client(conn, config)
+	}
+	client, err := smtp.NewClient(conn, s.server)
 	if err != nil {
-		cleanup()
 		_ = conn.Close()
+		stopCancel()
 		return nil, nil, err
 	}
-	if SMTPStartTLSEnabled && smtpConn == conn {
-		supported, _ := client.Extension("STARTTLS")
-		if !supported {
-			err = fmt.Errorf("SMTP server does not support STARTTLS")
-		} else {
-			err = client.StartTLS(smtpTLSConfig())
-		}
-		if err != nil {
-			cleanup()
+	if s.startTLS && !s.implicitTLS {
+		if supported, _ := client.Extension("STARTTLS"); !supported {
 			_ = client.Close()
+			stopCancel()
+			return nil, nil, fmt.Errorf("SMTP server does not support STARTTLS")
+		}
+		if err := client.StartTLS(config); err != nil {
+			_ = client.Close()
+			stopCancel()
 			return nil, nil, err
 		}
 	}
-	return client, cleanup, nil
+	return client, stopCancel, nil
 }

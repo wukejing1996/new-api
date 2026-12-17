@@ -41,24 +41,30 @@ import type { SystemStatus, CustomOAuthProviderInfo } from '../types'
 export function useOAuthLogin(
   status: SystemStatus | null,
   redirectTo?: string,
-  turnstileToken?: string,
-  onTurnstileUsed?: () => void
+  consumeTurnstileToken?: () => string | null
 ) {
   const { t } = useTranslation()
   const [isLoading, setIsLoading] = useState(false)
-  const [githubButtonText, setGithubButtonText] = useState('')
+  const [githubButtonStatus, setGithubButtonStatus] = useState<
+    'idle' | 'redirecting' | 'timeout'
+  >('idle')
   const [githubButtonDisabled, setGithubButtonDisabled] = useState(false)
   const githubTimeoutRef = useRef<NodeJS.Timeout | null>(null)
 
-  useEffect(() => {
-    setGithubButtonText(t('Continue with GitHub'))
+  let githubButtonText = t('Continue with GitHub')
+  if (githubButtonStatus === 'redirecting') {
+    githubButtonText = t('Redirecting to GitHub...')
+  } else if (githubButtonStatus === 'timeout') {
+    githubButtonText = t('Request timed out, please refresh and restart GitHub login')
+  }
 
+  useEffect(() => {
     return () => {
       if (githubTimeoutRef.current) {
         clearTimeout(githubTimeoutRef.current)
       }
     }
-  }, [t])
+  }, [])
 
   const resetSession = async () => {
     const response = await logout()
@@ -72,14 +78,11 @@ export function useOAuthLogin(
     if (!status?.github_client_id) return
     if (githubButtonDisabled) return
 
-    if (status?.turnstile_check && !turnstileToken) {
-      toast.error(t('Please wait a moment, human check is initializing...'))
-      return
-    }
-    onTurnstileUsed?.()
+    const turnstileToken = consumeTurnstileToken ? consumeTurnstileToken() : ''
+    if (turnstileToken === null) return
     setIsLoading(true)
     setGithubButtonDisabled(true)
-    setGithubButtonText(t('Redirecting to GitHub...'))
+    setGithubButtonStatus('redirecting')
 
     if (githubTimeoutRef.current) {
       clearTimeout(githubTimeoutRef.current)
@@ -87,9 +90,7 @@ export function useOAuthLogin(
 
     githubTimeoutRef.current = setTimeout(() => {
       setIsLoading(false)
-      setGithubButtonText(
-        t('Request timed out, please refresh and restart GitHub login')
-      )
+      setGithubButtonStatus('timeout')
       setGithubButtonDisabled(true)
     }, 20000)
 
@@ -114,7 +115,7 @@ export function useOAuthLogin(
         clearTimeout(githubTimeoutRef.current)
       }
       setIsLoading(false)
-      setGithubButtonText(t('Continue with GitHub'))
+      setGithubButtonStatus('idle')
       setGithubButtonDisabled(false)
     }
   }
@@ -122,11 +123,8 @@ export function useOAuthLogin(
   const handleDiscordLogin = async () => {
     if (!status?.discord_client_id) return
 
-    if (status?.turnstile_check && !turnstileToken) {
-      toast.error(t('Please wait a moment, human check is initializing...'))
-      return
-    }
-    onTurnstileUsed?.()
+    const turnstileToken = consumeTurnstileToken ? consumeTurnstileToken() : ''
+    if (turnstileToken === null) return
     setIsLoading(true)
     try {
       await resetSession()
@@ -153,11 +151,8 @@ export function useOAuthLogin(
   const handleOIDCLogin = async () => {
     if (!status?.oidc_authorization_endpoint || !status?.oidc_client_id) return
 
-    if (status?.turnstile_check && !turnstileToken) {
-      toast.error(t('Please wait a moment, human check is initializing...'))
-      return
-    }
-    onTurnstileUsed?.()
+    const turnstileToken = consumeTurnstileToken ? consumeTurnstileToken() : ''
+    if (turnstileToken === null) return
     setIsLoading(true)
     try {
       await resetSession()
@@ -188,11 +183,8 @@ export function useOAuthLogin(
   const handleLinuxDOLogin = async () => {
     if (!status?.linuxdo_client_id) return
 
-    if (status?.turnstile_check && !turnstileToken) {
-      toast.error(t('Please wait a moment, human check is initializing...'))
-      return
-    }
-    onTurnstileUsed?.()
+    const turnstileToken = consumeTurnstileToken ? consumeTurnstileToken() : ''
+    if (turnstileToken === null) return
     setIsLoading(true)
     try {
       await resetSession()
@@ -225,11 +217,8 @@ export function useOAuthLogin(
       )
       return
     }
-    if (status?.turnstile_check && !turnstileToken) {
-      toast.error(t('Please wait a moment, human check is initializing...'))
-      return
-    }
-    onTurnstileUsed?.()
+    const turnstileToken = consumeTurnstileToken ? consumeTurnstileToken() : ''
+    if (turnstileToken === null) return
     setIsLoading(true)
     try {
       const authorization = await createOAuthAuthorization(
@@ -256,11 +245,8 @@ export function useOAuthLogin(
   const handleCustomOAuthLogin = async (provider: CustomOAuthProviderInfo) => {
     if (!provider.authorization_endpoint || !provider.client_id) return
 
-    if (status?.turnstile_check && !turnstileToken) {
-      toast.error(t('Please wait a moment, human check is initializing...'))
-      return
-    }
-    onTurnstileUsed?.()
+    const turnstileToken = consumeTurnstileToken ? consumeTurnstileToken() : ''
+    if (turnstileToken === null) return
     setIsLoading(true)
     try {
       await resetSession()
